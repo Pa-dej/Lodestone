@@ -1,25 +1,39 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="900" height="240" viewBox="0 0 900 240" role="img" aria-labelledby="title">
   <title id="title">Lodestone by padej_</title>
   <style>
-    .move { transform-origin:169px 112px; animation:wave 4.4s ease-in-out infinite }
-    @keyframes wave {
-      0%,100% { transform:none }
-      27% { transform:skewY(-4deg) scaleY(1.12) }
-      70% { transform:skewY(4deg) scaleY(.82) }
+    .left, .right {
+      transform-origin: 179px 138px;
+      animation: left 5.8s ease-in-out infinite;
     }
-    @media (prefers-reduced-motion: reduce) { .move { animation: none } }
+    .right { animation-name: right }
+    @keyframes left {
+      0%, 100% { transform: none }
+      47% { transform: rotate(-6deg) translateX(-5px) }
+    }
+    @keyframes right {
+      0%, 100% { transform: none }
+      47% { transform: rotate(6deg) translateX(5px) }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .left, .right { animation: none }
+    }
     @media (prefers-color-scheme: dark) {
       .byline { fill: #82C594 }
       .project { fill: #F3F6FC }
       .summary { fill: #B8C8DB }
-      .guide { stroke: #B8C8DB }
     }
   </style>
   <g transform="translate(33 0)" fill="#5A9E6A">
-    <rect x="45" y="46" width="272" height="147" rx="17" opacity=".085"/>
-    <path d="M35 176h284" class="guide" stroke="#4F6072" opacity=".3"/>
-    <path class="move" d="M16 130Q88 101 151 103T322 47L339 86Q212 145 153 145T29 167Z" opacity=".36"/>
-    <svg x="133" y="65" width="91" height="91" viewBox="0 0 24 24">
+    <polygon points="66,164 183,132 285,166 151,206" opacity=".27"/>
+    <g class="left">
+      <polygon points="10,74 168,26 183,132 151,206" opacity=".24"/>
+      <polygon points="10,74 124,121 66,164" opacity=".51"/>
+    </g>
+    <g class="right">
+      <polygon points="168,26 339,78 151,206 183,132" opacity=".26"/>
+      <polygon points="168,26 339,78 252,112" opacity=".67"/>
+    </g>
+    <svg x="133" y="70" width="78" height="78" viewBox="0 0 24 24">
       <path fill-rule="evenodd" fill="#5A9E6A" d="M12 1C13.62 1 15.5 2.14 17.15 3.08S20.72 5.1 21.53 6.5C22.34 7.9 22.3 10.1 22.3 12S22.34 16.1 21.53 17.5C20.72 18.9 18.8 19.97 17.15 20.92S13.62 23 12 23C10.38 23 8.5 21.86 6.85 20.92S3.28 18.9 2.47 17.5C1.66 16.1 1.7 13.9 1.7 12S1.66 7.9 2.47 6.5C3.28 5.1 5.2 4.03 6.85 3.08S10.38 1 12 1ZM12 8.4C10.93 8.4 10.03 8.74 9.39 9.39S8.4 10.93 8.4 12S8.74 13.97 9.39 14.61S10.93 15.6 12 15.6S13.97 15.26 14.61 14.61S15.6 13.07 15.6 12S15.26 10.03 14.61 9.39S13.07 8.4 12 8.4Z"/>
     </svg>
   </g>
