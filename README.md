@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="assets/readme/banner.svg" alt="Lodestone, a Minecraft server launcher" width="900">
+  <img src="assets/readme/banner-origami.svg" alt="Lodestone, a Minecraft server launcher" width="900">
 </div>
 
 Lodestone is a desktop app for creating and managing Minecraft game servers and proxies. It brings server setup, runtime controls, and configuration into one interface.
