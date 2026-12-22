@@ -89,7 +89,7 @@ fn icons_render_visible_pixels() {
 }
 
 #[test]
-fn legacy_settings() {
+fn missing_settings_use_defaults() {
     let old: AppSettings =
         serde_json::from_str(r#"{"minimize_to_tray":true,"autostart_servers":false}"#).unwrap();
     assert!(old.minimize_to_tray);

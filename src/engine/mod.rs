@@ -964,21 +964,8 @@ pub async fn open_server_folder(state: &AppState, id: String) -> Result<(), Stri
     Ok(())
 }
 
-#[cfg(windows)]
-mod legacy;
 pub fn preferences() -> AppSettings {
-    #[allow(unused_mut)]
-    let mut settings = load_settings_from_disk_sync();
-    #[cfg(all(windows, not(test)))]
-    if settings_file_path()
-        .ok()
-        .and_then(|path| fs::read(path).ok())
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
-        .is_none_or(|json| json.get("language").is_none())
-    {
-        legacy::import(&mut settings);
-    }
-    settings
+    load_settings_from_disk_sync()
 }
 pub async fn save_settings(settings: AppSettings) -> Result<(), String> {
     save_settings_to_disk(&settings).await

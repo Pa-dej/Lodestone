@@ -54,7 +54,7 @@ fn servers_file_path() -> Result<PathBuf, String> {
     Ok(app_data_dir()?.join("servers.json"))
 }
 
-pub(super) fn settings_file_path() -> Result<PathBuf, String> {
+fn settings_file_path() -> Result<PathBuf, String> {
     Ok(app_data_dir()?.join("settings.json"))
 }
 
