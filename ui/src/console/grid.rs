@@ -106,7 +106,7 @@ pub(super) fn palette_color(index: usize, colors: &Colors, theme: Theme) -> u32 
             (channel(cube / 36) << 16 | channel(cube / 6 % 6) << 8 | channel(cube % 6)) as u32
         }
         232..=255 => (8 + 10 * (index as u32 - 232)) * 0x010101,
-        index if index == NamedColor::Background as usize => theme.surface,
+        index if index == NamedColor::Background as usize => theme.panel,
         index if index == NamedColor::Cursor as usize => theme.ink,
         index
             if (NamedColor::DimBlack as usize..=NamedColor::DimWhite as usize).contains(&index) =>
@@ -367,7 +367,11 @@ impl Frame {
                 bounds: geometry.area,
             }),
             |window| {
-                window.paint_quad(fill(geometry.area, rgb(self.background)));
+                window.paint_quad(fill(geometry.area, rgb(self.background)).corner_radii(gpui::Corners {
+                    bottom_left: px(8.),
+                    bottom_right: px(8.),
+                    ..Default::default()
+                }));
                 // Paint cell backgrounds before text so the next run cannot clip an italic overhang.
                 for run in &self.runs {
                     if run.style.bg != self.background {

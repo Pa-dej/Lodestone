@@ -219,10 +219,13 @@ impl ProcessControl {
             .map_err(|_| io::Error::new(io::ErrorKind::BrokenPipe, "Terminal closed"))
     }
     pub fn screen(&self) -> String {
+        self.recent_output(0)
+    }
+    pub fn recent_output(&self, history: usize) -> String {
         use alacritty_terminal::index::{Column, Line, Point};
         let term = self.terminal.lock();
         term.bounds_to_string(
-            Point::new(Line(0), Column(0)),
+            Point::new(Line(-(term.history_size().min(history) as i32)), Column(0)),
             Point::new(term.bottommost_line(), term.last_column()),
         )
     }

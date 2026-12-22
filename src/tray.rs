@@ -1,42 +1,48 @@
+mod popup;
+#[cfg(test)]
+pub(crate) use popup::test_menu;
+
+use crate::app::Lodestone;
 use kit_ui::gpui::{App, Window};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use tray_icon::{
-    menu::{Menu, MenuEvent, MenuItem},
-    Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
-};
+use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, ShowWindow, SW_HIDE, SW_RESTORE,
 };
 
-pub fn install(window: &Window, cx: &App, ru: bool) -> Option<TrayIcon> {
+fn hwnd(window: &Window) -> Option<isize> {
     let RawWindowHandle::Win32(handle) = HasWindowHandle::window_handle(window).ok()?.as_raw()
     else {
         return None;
     };
-    let hwnd = handle.hwnd.get();
-    let menu = Menu::new();
-    let show = MenuItem::new(
-        if ru {
-            "Открыть Lodestone"
-        } else {
-            "Show Lodestone"
-        },
-        true,
-        None,
-    );
-    let exit = MenuItem::new(if ru { "Выход" } else { "Exit" }, true, None);
-    menu.append_items(&[&show, &exit]).ok()?;
+    Some(handle.hwnd.get())
+}
+
+fn restore(handle: isize) {
+    unsafe {
+        ShowWindow(handle as _, SW_RESTORE);
+        SetForegroundWindow(handle as _);
+    }
+}
+
+pub fn install(window: &Window, cx: &App) -> Option<TrayIcon> {
+    let handle = hwnd(window)?;
+    let main = window.window_handle().downcast::<Lodestone>()?;
     let tray = TrayIconBuilder::new()
         .with_tooltip("Lodestone")
         .with_icon(Icon::from_resource(1, Some((32, 32))).ok()?)
-        .with_menu(Box::new(menu))
         .with_menu_on_left_click(false)
         .build()
         .ok()?;
-    window.on_window_should_close(cx, move |_, _| {
+    window.on_window_should_close(cx, move |_, cx| {
+        for window in cx.windows() {
+            if let Some(menu) = window.downcast::<popup::Popup>() {
+                popup::dismiss(menu, cx);
+            }
+        }
         if crate::engine::should_minimize_to_tray_on_close() {
             unsafe {
-                ShowWindow(hwnd as _, SW_HIDE);
+                ShowWindow(handle as _, SW_HIDE);
             }
             false
         } else {
@@ -44,33 +50,33 @@ pub fn install(window: &Window, cx: &App, ru: bool) -> Option<TrayIcon> {
         }
     });
     let (tx, rx) = async_channel::unbounded();
-    let quit = exit.id().clone();
-    let clicks = tx.clone();
-    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
-        let _ = tx.try_send(event.id == quit);
-    }));
     TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
-        if matches!(
-            event,
-            TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            }
-        ) {
-            let _ = clicks.try_send(false);
+        if let TrayIconEvent::Click {
+            button,
+            button_state: MouseButtonState::Up,
+            position,
+            ..
+        } = event
+        {
+            let _ = tx.try_send((button, position.x as i32, position.y as i32));
         }
     }));
     cx.spawn(async move |cx| {
-        while let Ok(quit) = rx.recv().await {
-            if quit {
-                let _ = cx.update(|cx| cx.quit());
-                break;
-            }
-            unsafe {
-                ShowWindow(hwnd as _, SW_RESTORE);
-                SetForegroundWindow(hwnd as _);
-            }
+        let mut current = None;
+        while let Ok((button, x, y)) = rx.recv().await {
+            let _ = cx.update(|cx| match button {
+                MouseButton::Left => restore(handle),
+                MouseButton::Right => {
+                    if let Some(previous) = current.take() {
+                        popup::dismiss(previous, cx);
+                    }
+                    current = popup::open(main, handle, x, y, cx);
+                    if current.is_none() {
+                        restore(handle);
+                    }
+                }
+                _ => {}
+            });
         }
     })
     .detach();

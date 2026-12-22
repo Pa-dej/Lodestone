@@ -13,6 +13,7 @@ pub struct Feedback {
     fill: Option<[Rgba; 3]>,
     fill_child: Option<Box<dyn FnOnce(Rgba) -> AnyElement>>,
     hover_border: Option<Rgba>,
+    hover_ink: Option<Rgba>,
     focus_border: Option<Rgba>,
     tracked_focus: Option<FocusHandle>,
     focusable: bool,
@@ -29,6 +30,7 @@ impl Feedback {
             fill: None,
             fill_child: None,
             hover_border: None,
+            hover_ink: None,
             focus_border: None,
             tracked_focus: None,
             focusable: false,
@@ -50,6 +52,11 @@ impl Feedback {
 
     pub fn hover_border(mut self, color: Rgba) -> Self {
         self.hover_border = Some(color);
+        self
+    }
+
+    pub fn hover_ink(mut self, color: Rgba) -> Self {
+        self.hover_ink = Some(color);
         self
     }
 
@@ -221,7 +228,7 @@ impl Element for Feedback {
                 let target = Visual {
                     fill: fill.unwrap_or_default(),
                     border,
-                    ink: ink.unwrap_or_default(),
+                    ink: if hover { self.hover_ink.or(ink) } else { ink }.unwrap_or_default(),
                     opacity,
                 };
                 let visual = state
@@ -250,7 +257,7 @@ impl Element for Feedback {
         {
             surface = surface.track_focus(focus);
         }
-        if !self.disabled && (self.fill.is_some() || self.hover_border.is_some() || self.press) {
+        if !self.disabled && (self.fill.is_some() || self.hover_border.is_some() || self.hover_ink.is_some() || self.press) {
             let hover = pointer.clone();
             surface =
                 surface.on_hover(move |inside, window, _| set_flag(&hover.hover, *inside, window));

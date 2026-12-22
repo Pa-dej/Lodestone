@@ -369,7 +369,6 @@ impl Lodestone {
                 .justify_center()
                 .cursor_pointer()
                 .text_color(rgb(theme.muted))
-                .hover(move |s| s.text_color(rgb(theme.ink)))
                 .when(compact, |el| {
                     el.on_hover(cx.listener(move |app, over: &bool, _, cx| {
                         if *over {
@@ -429,22 +428,28 @@ impl Lodestone {
             .absolute()
             .inset_0(),
         );
-        let add = row()
-            .id("add-console")
-            .size(px(TAB_SIZE))
-            .flex_shrink_0()
-            .items_center()
-            .justify_center()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(theme.border))
-            .bg(rgb(theme.panel))
-            .hover(move |s| s.bg(rgb(theme.surface)))
-            .cursor_pointer()
-            .child(svg().path("plus-large").size(px(13.)).flex_shrink_0())
-            .on_click(cx.listener(|app, _, w, cx| {
-                app.select_terminal(&format!("shell-{}", uuid::Uuid::new_v4()), w, cx)
-            }));
+        let add = Feedback::new(
+            "add-console",
+            row()
+                .size(px(TAB_SIZE))
+                .flex_shrink_0()
+                .items_center()
+                .justify_center()
+                .rounded_md()
+                .border_1()
+                .border_color(rgb(theme.border))
+                .text_color(rgb(theme.ink)),
+            true,
+        )
+        .fill(rgb(theme.panel), rgb(theme.accent_soft), rgb(theme.raised))
+        .hover_ink(rgb(theme.accent))
+        .hover_border(rgb(theme.accent))
+        .press_effect()
+        .cursor_pointer()
+        .child(svg().path("plus-large").size(px(13.)).flex_shrink_0())
+        .on_click(cx.listener(|app, _, w, cx| {
+            app.select_terminal(&format!("shell-{}", uuid::Uuid::new_v4()), w, cx)
+        }));
         col()
             .size_full()
             .min_h_0()
@@ -452,7 +457,7 @@ impl Lodestone {
             .gap_0()
             .rounded(px(9.))
             .overflow_hidden()
-            .bg(rgb(theme.surface))
+            .bg(rgb(theme.panel))
             .border_1()
             .border_color(rgb(theme.border))
             .child(
@@ -460,6 +465,7 @@ impl Lodestone {
                     .gap(px(TAB_GAP))
                     .p_2()
                     .flex_shrink_0()
+                    .rounded_t(px(8.))
                     .bg(rgb(theme.raised))
                     .on_key_down(cx.listener(Self::tab_keys))
                     .child(list)
@@ -493,6 +499,7 @@ impl Lodestone {
             "close-badge",
             row()
                 .size(px(20.))
+                .text_color(rgb(self.theme().muted))
                 .flex_shrink_0()
                 .justify_center()
                 .rounded_full()
@@ -504,6 +511,7 @@ impl Lodestone {
             tint.opacity(0.10).into(),
             tint.opacity(0.16).into(),
         )
+        .hover_ink(rgb(self.theme().ink))
         .press_effect()
     }
 }

@@ -1,8 +1,9 @@
 use crate::{
-    app::{Action as Act, Lodestone, Page},
+    app::{Action as Act, LaunchPhase, Lodestone, Page},
     engine::ServerConfig,
 };
 use kit_ui::{
+    feedback::Feedback,
     gpui::{prelude::*, *},
     motion::Tween,
     theme::{mix, Theme},
@@ -112,7 +113,7 @@ impl Colors {
         }
     }
 }
-fn color(core: &str) -> u32 {
+pub(crate) fn core_color(core: &str) -> u32 {
     match core {
         "paper" => 0xd48f98,
         "folia" => 0x5a9e6a,
@@ -128,6 +129,21 @@ fn color(core: &str) -> u32 {
 }
 fn icon(path: impl Into<SharedString>, width: f32) -> Svg {
     svg().path(path).size(px(width)).flex_shrink_0()
+}
+
+pub(crate) fn launch_icon(side: f32) -> AnyElement {
+    let icon = icon("restart", side);
+    if !kit_ui::motion::system_enabled() {
+        return icon.into_any_element();
+    }
+    icon.with_animation(
+        "launch-spin",
+        Animation::new(Duration::from_millis(1100)).repeat(),
+        |icon, t| {
+            icon.with_transformation(Transformation::rotate(radians(std::f32::consts::TAU * t)))
+        },
+    )
+    .into_any_element()
 }
 impl Lodestone {
     fn drag_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -243,44 +259,46 @@ impl Lodestone {
         }
         let add = layout.origin(n);
         grid = grid.child(
-            col()
-                .id("new-server-tile")
-                .absolute()
-                .top(add.y)
-                .left(add.x)
-                .w(px(layout.width))
-                .h(px(HEIGHT))
-                .rounded(px(12.))
-                .border_1()
-                .border_dashed()
-                .border_color(rgb(colors.edge))
-                .items_center()
-                .justify_center()
-                .gap(px(10.))
-                .text_color(rgb(colors.muted))
-                .cursor_pointer()
-                .hover(move |s| {
-                    s.border_color(rgb(colors.green))
-                        .text_color(rgb(colors.green))
-                        .bg(rgb(colors.tint))
-                })
-                .child(
-                    row()
-                        .size(px(36.))
-                        .items_center()
-                        .justify_center()
-                        .rounded_md()
-                        .border_1()
-                        .border_dashed()
-                        .border_color(rgb(colors.muted))
-                        .child(icon("plus-large", 16.)),
-                )
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .child(self.tr("Добавить сервер", "Add server")),
-                )
-                .on_click(cx.listener(|app, _, w, cx| app.act(Act::Go(Page::Create), w, cx))),
+            Feedback::new(
+                "new-server-tile",
+                col()
+                    .absolute()
+                    .top(add.y)
+                    .left(add.x)
+                    .w(px(layout.width))
+                    .h(px(HEIGHT))
+                    .rounded(px(12.))
+                    .border_1()
+                    .border_dashed()
+                    .border_color(rgb(colors.edge))
+                    .items_center()
+                    .justify_center()
+                    .gap(px(10.))
+                    .text_color(rgb(colors.muted)),
+                true,
+            )
+            .fill(rgb(t.surface), rgb(colors.tint), rgb(colors.raised))
+            .hover_border(rgb(colors.green))
+            .hover_ink(rgb(colors.green))
+            .press_effect()
+            .cursor_pointer()
+            .child(
+                row()
+                    .size(px(36.))
+                    .items_center()
+                    .justify_center()
+                    .rounded_md()
+                    .border_1()
+                    .border_dashed()
+                    .border_color(rgb(colors.muted))
+                    .child(icon("plus-large", 16.)),
+            )
+            .child(
+                div()
+                    .text_size(px(13.))
+                    .child(self.tr("Добавить сервер", "Add server")),
+            )
+            .on_click(cx.listener(|app, _, w, cx| app.act(Act::Go(Page::Create), w, cx))),
         );
         if let Some(card) = top {
             grid = grid.child(card)
@@ -299,7 +317,10 @@ impl Lodestone {
                             .child(format!(
                                 "{}  {} / {}",
                                 self.tr("Запущено", "Running"),
-                                self.servers.iter().filter(|s| s.running).count(),
+                                self.servers
+                                    .iter()
+                                    .filter(|s| s.running && !self.launches.contains_key(&s.id))
+                                    .count(),
                                 n
                             )),
                     ),
@@ -332,44 +353,50 @@ impl Lodestone {
         hover: f32,
         cx: &Context<Self>,
     ) -> Div {
-        let color = color(&s.core);
+        let color = core_color(&s.core);
         let id = s.id.clone();
-        let live = s.running;
+        let phase = self.launches.get(&id).copied();
+        let live = s.running || phase.is_some();
         let compact = width < 284.;
         let tool = |name: &'static str, action: Act, blocked: bool| {
             let tint = if name == "trash" { c.red } else { c.green };
-            row()
-                .id(name)
-                .size(px(if compact { 24. } else { 28. }))
-                .flex_shrink_0()
-                .justify_center()
-                .rounded_md()
-                .text_color(rgb(c.muted))
-                .border_1()
-                .border_color(transparent_black())
-                .child(icon(name, 14.))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .when(blocked, |el| el.opacity(0.3).cursor_not_allowed())
-                .when(!blocked, |el| {
-                    el.cursor_pointer()
-                        .hover(move |style| {
-                            style
-                                .bg(rgb(mix(c.panel, tint, 0.15)))
-                                .text_color(rgb(tint))
-                                .border_color(rgb(tint))
-                        })
-                        .on_click(cx.listener(move |app, _, w, cx| app.act(action.clone(), w, cx)))
-                })
-        };
-        let action =
-            |name: &'static str, label: &'static str, act: Act| {
-                let (bg, fg, edge) = match name {
-                    "play" => (c.green, 0x1a1713, c.green),
-                    "stop" => (c.panel, c.red, c.red),
-                    _ => (c.raised, c.ink, c.edge),
-                };
+            Feedback::new(
+                name,
                 row()
-                    .id(name)
+                    .size(px(if compact { 24. } else { 28. }))
+                    .flex_shrink_0()
+                    .justify_center()
+                    .rounded_md()
+                    .text_color(rgb(c.muted))
+                    .border_1()
+                    .border_color(transparent_black())
+                    .child(icon(name, 14.)),
+                true,
+            )
+            .fill(
+                Rgba::default(),
+                rgb(mix(c.panel, tint, 0.15)),
+                rgb(mix(c.panel, tint, 0.25)),
+            )
+            .hover_ink(rgb(tint))
+            .hover_border(rgb(tint))
+            .press_effect()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .when(blocked, |el| el.disabled().cursor_not_allowed())
+            .when(!blocked, |el| {
+                el.cursor_pointer()
+                    .on_click(cx.listener(move |app, _, w, cx| app.act(action.clone(), w, cx)))
+            })
+        };
+        let action = |name: &'static str, label: &'static str, act: Act| {
+            let (bg, fg, edge) = match name {
+                "play" => (c.green, 0x1a1713, c.green),
+                "stop" => (c.panel, c.red, c.red),
+                _ => (c.raised, c.ink, c.edge),
+            };
+            Feedback::new(
+                name,
+                row()
                     .h(px(30.))
                     .flex_grow()
                     .flex_shrink_0()
@@ -382,30 +409,47 @@ impl Lodestone {
                     .border_color(rgb(edge))
                     .bg(rgb(bg))
                     .text_color(rgb(fg))
-                    .text_size(px(12.))
-                    .cursor_pointer()
-                    .whitespace_nowrap()
-                    .hover(move |style| style.bg(rgb(mix(bg, fg, 0.12))))
-                    .child(
-                        row()
-                            .size(px(14.))
-                            .justify_center()
-                            .flex_shrink_0()
-                            .child(icon(name, 14.)),
-                    )
-                    .child(
-                        div()
-                            .line_height(px(16.))
-                            .relative()
-                            .top(px(1.))
-                            .child(label),
-                    )
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(cx.listener(move |app, event, w, cx| {
-                        app.click_action(act.clone(), event, w, cx)
-                    }))
-            };
-        let dot = if live { c.green } else { c.muted };
+                    .text_size(px(12.)),
+                true,
+            )
+            .fill(rgb(bg), rgb(mix(bg, fg, 0.12)), rgb(mix(bg, fg, 0.20)))
+            .hover_border(rgb(mix(edge, fg, 0.35)))
+            .press_effect()
+            .cursor_pointer()
+            .whitespace_nowrap()
+            .child(
+                row()
+                    .size(px(14.))
+                    .justify_center()
+                    .flex_shrink_0()
+                    .child(icon(name, 14.)),
+            )
+            .child(
+                div()
+                    .line_height(px(16.))
+                    .relative()
+                    .top(px(1.))
+                    .child(label),
+            )
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(
+                cx.listener(move |app, event, w, cx| app.click_action(act.clone(), event, w, cx)),
+            )
+        };
+        let dot = if phase.is_some() {
+            self.theme().tone(kit_ui::theme::Tone::Warning).0
+        } else if live {
+            c.green
+        } else {
+            c.muted
+        };
+        let starting = matches!(phase, Some(LaunchPhase::Starting | LaunchPhase::Delayed));
+        let status = match phase {
+            Some(p) if starting => p.label(self.settings.language == "ru"),
+            Some(_) => self.tr("Рестарт", "Restarting"),
+            None if live => self.tr("Запущен", "Running"),
+            None => self.tr("Остановлен", "Stopped"),
+        };
         let head = row()
             .justify_between()
             .gap_1()
@@ -434,25 +478,28 @@ impl Lodestone {
                             .whitespace_nowrap()
                             .border_1()
                             .border_color(rgb(if live {
-                                mix(c.panel, c.green, 0.35)
+                                mix(c.panel, dot, 0.35)
                             } else {
                                 c.edge
                             }))
                             .text_color(rgb(dot))
                             .bg(rgb(if live {
-                                mix(c.panel, c.green, 0.12)
+                                mix(c.panel, dot, 0.12)
                             } else {
                                 c.raised
                             }))
-                            .child(div().rounded_full().size(px(6.)).bg(rgb(dot)))
-                            .child(if live {
-                                self.tr("Запущен", "Running")
-                            } else {
-                                self.tr("Остановлен", "Stopped")
-                            }),
+                            .when(starting, |el| el.child(launch_icon(11.)))
+                            .when(!starting, |el| {
+                                el.child(div().rounded_full().size(px(6.)).bg(rgb(dot)))
+                            })
+                            .child(status),
                     )
                     .child(tool("folderopen", Act::Folder(id.clone()), false))
-                    .child(tool("edit", Act::Go(Page::Edit(id.clone())), false))
+                    .child(tool(
+                        "edit",
+                        Act::Go(Page::Edit(id.clone())),
+                        phase.is_some(),
+                    ))
                     .child(tool("trash", Act::Go(Page::Delete(id.clone())), live)),
             );
         let buttons = row()
@@ -461,13 +508,36 @@ impl Lodestone {
             .justify_center()
             .gap(px(if live { 5. } else { 8. }))
             .flex_wrap()
-            .when(live, |el| {
+            .when_some(
+                phase.filter(|p| matches!(p, LaunchPhase::Stopping | LaunchPhase::Restarting)),
+                |el, phase| {
+                    el.child(
+                        row()
+                            .h(px(30.))
+                            .flex_grow()
+                            .justify_center()
+                            .gap(px(7.))
+                            .rounded(px(8.))
+                            .bg(rgb(mix(c.panel, dot, 0.12)))
+                            .text_color(rgb(dot))
+                            .text_size(px(12.))
+                            .child(launch_icon(14.))
+                            .child(phase.label(self.settings.language == "ru")),
+                    )
+                },
+            )
+            .when(
+                live && matches!(phase, None | Some(LaunchPhase::Delayed)),
+                |el| {
+                    el.child(action(
+                        "stop",
+                        self.tr("Стоп", "Stop"),
+                        Act::Stop(id.clone()),
+                    ))
+                },
+            )
+            .when(live && phase.is_none(), |el| {
                 el.child(action(
-                    "stop",
-                    self.tr("Стоп", "Stop"),
-                    Act::Stop(id.clone()),
-                ))
-                .child(action(
                     "restart",
                     self.tr("Рестарт", "Restart"),
                     Act::Restart(id.clone()),
@@ -492,7 +562,7 @@ impl Lodestone {
             .overflow_hidden()
             .border_1()
             .border_color(rgb(if live {
-                c.green
+                dot
             } else {
                 mix(c.edge, c.muted, hover * 0.55)
             }))
@@ -531,7 +601,7 @@ impl Lodestone {
                     .truncate()
                     .child(format!("{} · {} · :{}", s.core, s.version, s.port)),
             )
-            .when(live && count > 0, |el| {
+            .when(live && phase.is_none() && count > 0, |el| {
                 el.child(
                     row()
                         .px_2()

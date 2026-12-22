@@ -32,6 +32,37 @@ pub enum Page {
     Delete(String),
 }
 
+impl Page {
+    pub fn section(&self) -> usize {
+        match self {
+            Self::Console(_) => 1,
+            Self::Settings => 2,
+            _ => 0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LaunchPhase {
+    Stopping,
+    Starting,
+    Restarting,
+    Delayed,
+}
+
+impl LaunchPhase {
+    pub fn label(self, ru: bool) -> &'static str {
+        match (self, ru) {
+            (Self::Stopping, true) => "Остановка…",
+            (Self::Starting | Self::Restarting, true) => "Запуск…",
+            (Self::Delayed, true) => "Ожидание…",
+            (Self::Stopping, false) => "Stopping…",
+            (Self::Starting | Self::Restarting, false) => "Starting…",
+            (Self::Delayed, false) => "Waiting…",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub enum Action {
     Go(Page),
@@ -66,6 +97,8 @@ pub struct Lodestone {
     save: async_channel::Sender<AppSettings>,
     pub settings: AppSettings,
     pub servers: Vec<ServerConfig>,
+    pub launches: HashMap<String, LaunchPhase>,
+    autostart_pending: bool,
     pub page: Page,
     pub animate_page: bool,
     pub error: Option<String>,
@@ -108,22 +141,9 @@ impl Lodestone {
         });
         let events = tx.clone();
         let model = state.clone();
-        let log = output.clone();
-        let mut auto = settings.autostart_servers;
         runtime.spawn(async move {
             loop {
-                let mut result = list_servers(&model).await;
-                if auto {
-                    auto = false;
-                    if let Ok(servers) = &result {
-                        for s in servers.iter().filter(|s| !s.running) {
-                            if let Err(e) = start_server(log.clone(), &model, s.id.clone()).await {
-                                let _ = events.send(Message::Error(e)).await;
-                            }
-                        }
-                        result = list_servers(&model).await;
-                    }
-                }
+                let result = list_servers(&model).await;
                 if events.send(Message::Servers(result)).await.is_err() {
                     break;
                 }
@@ -145,11 +165,36 @@ impl Lodestone {
             while let Ok(output) = lines.recv().await {
                 if view
                     .update_in(cx, |this, window, cx| match output {
+                        Output::RestartStarting(id) => {
+                            this.launches.insert(id, LaunchPhase::Restarting);
+                            cx.notify();
+                        }
+                        Output::LaunchDelayed(id) => {
+                            this.launches.insert(id, LaunchPhase::Delayed);
+                            cx.notify();
+                        }
+                        Output::LaunchFinished(id, result) => {
+                            this.launches.remove(&id);
+                            if let Some(s) = this.servers.iter_mut().find(|s| s.id == id) {
+                                s.running = this.state.running_status(&id).unwrap_or(s.running);
+                            }
+                            if let Err(error) = result {
+                                let name = this
+                                    .servers
+                                    .iter()
+                                    .find(|s| s.id == id)
+                                    .map_or(&id, |s| &s.name);
+                                this.error = Some(format!("{name}: {error}"));
+                            }
+                            cx.notify();
+                        }
                         Output::Download(d) => {
                             this.download = Some(d);
                             cx.notify();
                         }
                         Output::Terminal(id, process) => {
+                            this.settings.record_launch(&id);
+                            this.persist();
                             this.attach_terminal(id, *process, window, cx)
                         }
                     })
@@ -180,7 +225,7 @@ impl Lodestone {
         let tray = if cfg!(test) {
             None
         } else {
-            crate::tray::install(window, cx, settings.language == "ru")
+            crate::tray::install(window, cx)
         };
         Self {
             state,
@@ -188,8 +233,10 @@ impl Lodestone {
             tx,
             output,
             save,
+            autostart_pending: settings.autostart_servers,
             settings,
             servers: vec![],
+            launches: HashMap::new(),
             page: Page::Home,
             animate_page: false,
             error: None,
@@ -237,11 +284,25 @@ impl Lodestone {
                     }
                 }
                 sort_servers(&mut servers, &self.settings.order);
+                for s in &mut servers {
+                    s.running = self.state.running_status(&s.id).unwrap_or(s.running);
+                }
                 self.terminals.retain(|id, _| {
                     id.starts_with("shell-") || servers.iter().any(|s| s.id == *id)
                 });
                 self.tabs.retain(&self.terminals);
                 self.servers = servers;
+                if std::mem::take(&mut self.autostart_pending) {
+                    let ids: Vec<_> = self
+                        .servers
+                        .iter()
+                        .filter(|s| !s.running)
+                        .map(|s| s.id.clone())
+                        .collect();
+                    for id in ids {
+                        self.begin_launch(id, false);
+                    }
+                }
             }
             Message::Servers(Err(e)) => {
                 if self.last_index_error.as_ref() == Some(&e) {
@@ -397,6 +458,10 @@ impl Lodestone {
     pub fn server_session_live(&self, id: &str) -> bool {
         self.state.is_running(id)
     }
+    #[cfg(windows)]
+    pub fn tray_running(&self, id: &str, fallback: bool) -> bool {
+        self.state.running_status(id).unwrap_or(fallback)
+    }
     pub fn click_action(
         &mut self,
         action: Action,
@@ -404,35 +469,55 @@ impl Lodestone {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let transition = matches!(
-            (&self.page, &action),
-            (Page::Home, Action::Go(Page::Console(_))) | (Page::Console(_), Action::Go(Page::Home))
-        );
+        let transition =
+            matches!(&action, Action::Go(next) if self.page.section() != next.section());
         self.act(action, window, cx);
         if transition && !self.busy {
             self.animate_page = !event.is_keyboard() && kit_ui::motion::system_enabled();
         }
     }
+    fn begin_launch(&mut self, id: String, restart: bool) {
+        let state = self.state.clone();
+        let events = self.output.clone();
+        self.launches.insert(
+            id.clone(),
+            if restart {
+                LaunchPhase::Stopping
+            } else {
+                LaunchPhase::Starting
+            },
+        );
+        self.runtime.spawn(async move {
+            let result = if restart {
+                restart_server(events.clone(), &state, id.clone()).await
+            } else {
+                start_server(events.clone(), &state, id.clone()).await
+            };
+            let _ = events.try_send(Output::LaunchFinished(id, result));
+        });
+    }
     pub fn act(&mut self, action: Action, window: &mut Window, cx: &mut Context<Self>) {
+        if matches!(&action, Action::Stop(id) if self.launches.get(id).is_some_and(|p| *p != LaunchPhase::Delayed))
+        {
+            return;
+        }
+        if matches!(&action, Action::Start(id) | Action::Restart(id)
+            | Action::Remove(id) | Action::Go(Page::Edit(id) | Page::Delete(id))
+            if self.launches.contains_key(id))
+        {
+            return;
+        }
         if self.busy && !matches!(action, Action::Dismiss) {
             return;
         }
         self.error = None;
         let state = self.state.clone();
-        let events = self.output.clone();
         match action {
             Action::Go(p) => self.go(p, window, cx),
             Action::Core(core) => self.versions(core, cx),
             Action::Version(v) => self.set("version", &v, cx),
-            Action::Start(id) => {
-                self.run(false, async move { start_server(events, &state, id).await })
-            }
-            Action::Restart(id) => {
-                self.run(
-                    false,
-                    async move { restart_server(events, &state, id).await },
-                )
-            }
+            Action::Start(id) => self.begin_launch(id, false),
+            Action::Restart(id) => self.begin_launch(id, true),
             Action::Stop(id) => self.run(false, async move { stop_server(&state, id).await }),
             Action::Folder(id) => {
                 self.run(false, async move { open_server_folder(&state, id).await })

@@ -53,11 +53,11 @@ impl Lodestone {
     fn toggle(&self, id: &'static str, title: &'static str, on: bool, cx: &Context<Self>) -> Div {
         let theme = self.theme();
         div().child(
-            choice(title, on, Choice::Switch, theme, true)
-                .id(id)
+            Feedback::new(id, choice(title, on, Choice::Switch, theme, true), true)
+                .fill(Rgba::default(), rgb(theme.raised), rgb(theme.accent_soft))
+                .press_effect()
                 .tab_index(0)
                 .cursor_pointer()
-                .hover(move |style| style.bg(rgb(theme.raised)))
                 .on_click(
                     cx.listener(move |app, _, window, cx| app.act(Act::Toggle(id), window, cx)),
                 ),
@@ -692,7 +692,7 @@ impl Render for Lodestone {
         let terminal = matches!(self.page, Page::Console(_));
         let body = kit_ui::motion::entrance(
             body,
-            ("page-entrance", usize::from(terminal)),
+            ("page-entrance", self.page.section()),
             self.animate_page,
             kit_ui::motion::PAGE_ENTER,
             move |el, progress| {

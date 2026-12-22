@@ -157,6 +157,8 @@ fn hidden_views() {
                 cx.notify();
             })
             .unwrap();
+            #[cfg(windows)]
+            crate::tray::test_menu(wnd, cx);
             let window = AnyWindowHandle::from(wnd);
             window.update(cx, |_, w, cx| w.draw(cx).clear()).unwrap();
             for icon in [
@@ -333,7 +335,14 @@ fn hidden_views() {
             assert!(wnd.read(cx).unwrap().tabs.last.is_none());
             wnd.update(cx, |app, w, cx| app.act(Action::Go(Page::Home), w, cx))
                 .unwrap();
-            for target in [Page::Console(id.clone()), Page::Home] {
+            for target in [
+                Page::Settings,
+                Page::Home,
+                Page::Console(id.clone()),
+                Page::Settings,
+                Page::Console(id.clone()),
+                Page::Home,
+            ] {
                 wnd.update(cx, |app, w, cx| {
                     app.servers = vec![fixture()];
                     app.click_action(
@@ -455,6 +464,9 @@ async fn java_lifecycle() {
      if(!name.equals("java.exe")) break;
      ancestor=ancestor.get().parent();
  }
+ if(new java.io.File("early-exit").exists())return;
+ Thread.sleep(400);
+ System.out.println("[Server thread/INFO]: Done (0.400s)! For help, type help");
  System.out.println("READY");
  for(String s; (s=input.readLine())!=null;){
  if(s.equals("stop"))return;
@@ -513,10 +525,20 @@ async fn java_lifecycle() {
             .unwrap()
         }
     };
-    start_server(tx.clone(), &model, s.id.clone())
-        .await
-        .unwrap();
+    let startup = tokio::spawn({
+        let tx = tx.clone();
+        let model = model.clone();
+        let id = s.id.clone();
+        async move { start_server(tx, &model, id).await }
+    });
     let _session = rx.recv().await.unwrap();
+    assert!(matches!(&_session, Output::Terminal(id, _) if id==&s.id));
+    assert!(!startup.is_finished());
+    tokio::time::timeout(Duration::from_secs(12), startup)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
     wait("READY").await;
     #[cfg(windows)]
     {
@@ -530,8 +552,40 @@ async fn java_lifecycle() {
         .await
         .unwrap();
     wait("echo list").await;
-    restart_server(tx, &model, s.id.clone()).await.unwrap();
+    let restart = tokio::spawn({
+        let tx = tx.clone();
+        let model = model.clone();
+        let id = s.id.clone();
+        async move { restart_server(tx, &model, id).await }
+    });
+    assert!(matches!(rx.recv().await.unwrap(), Output::RestartStarting(id) if id==s.id));
     let _session = rx.recv().await.unwrap();
+    assert!(matches!(&_session, Output::Terminal(id, _) if id==&s.id));
+    assert!(!restart.is_finished());
+    tokio::time::timeout(Duration::from_secs(12), restart)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    wait("READY").await;
+    let marker = s.path.join("early-exit");
+    std::fs::write(&marker, "").unwrap();
+    let failure = tokio::time::timeout(
+        Duration::from_secs(12),
+        restart_server(tx.clone(), &model, s.id.clone()),
+    )
+    .await
+    .unwrap();
+    std::fs::remove_file(marker).unwrap();
+    assert!(failure.unwrap_err().contains("exited before"));
+    assert!(!model.is_running(&s.id));
+    tokio::time::timeout(
+        Duration::from_secs(12),
+        start_server(tx, &model, s.id.clone()),
+    )
+    .await
+    .unwrap()
+    .unwrap();
     wait("READY").await;
     stop_server(&model, s.id.clone()).await.unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -553,6 +607,7 @@ async fn profile_roundtrip() {
         light: true,
         ..Default::default()
     };
+    settings.record_launch("demo");
     save_settings(settings.clone()).await.unwrap();
     settings.minimize_to_tray = true;
     settings.trail_opacity = 37;
@@ -565,5 +620,6 @@ async fn profile_roundtrip() {
     saved.kitty_trail = true;
     assert_eq!(saved.cursor_opacity(), 0.37);
     assert_eq!(saved.order, ["demo"]);
+    assert_eq!(saved.recent_servers, ["demo"]);
     assert_eq!(saved.language, "en");
 }

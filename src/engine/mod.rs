@@ -27,6 +27,9 @@ use std::{
 };
 
 pub enum Output {
+    RestartStarting(String),
+    LaunchDelayed(String),
+    LaunchFinished(String, Result<(), String>),
     Terminal(String, Box<kit_ui::console::ProcessSession>),
     Download(DownloadProgressPayload),
 }
@@ -124,6 +127,7 @@ pub struct AppSettings {
     pub kitty_trail: bool,
     pub trail_opacity: u8,
     pub order: Vec<String>,
+    pub recent_servers: Vec<String>,
     pub minimize_to_tray: bool,
     pub autostart_servers: bool,
     #[serde(default = "default_true")]
@@ -131,6 +135,19 @@ pub struct AppSettings {
 }
 
 impl AppSettings {
+    pub fn record_launch(&mut self, id: &str) {
+        self.recent_servers.retain(|key| key != id);
+        self.recent_servers.insert(0, id.to_owned());
+    }
+
+    pub fn recent<'a>(&self, servers: &'a [ServerConfig]) -> Vec<&'a ServerConfig> {
+        self.recent_servers
+            .iter()
+            .filter_map(|key| servers.iter().find(|s| &s.id == key))
+            .take(5)
+            .collect()
+    }
+
     pub fn cursor_opacity(&self) -> f32 {
         if self.kitty_trail {
             self.trail_opacity.min(100) as f32 / 100.
@@ -152,6 +169,7 @@ impl Default for AppSettings {
             kitty_trail: true,
             trail_opacity: 100,
             order: vec![],
+            recent_servers: vec![],
             autostart_servers: false,
             kill_server_processes_on_exit: true,
         }
@@ -191,6 +209,7 @@ pub struct DownloadProgressPayload {
 #[derive(Clone)]
 struct RunningServer {
     terminal: kit_ui::console::ProcessControl,
+    exited: async_channel::Receiver<()>,
     core: String,
 }
 
@@ -510,9 +529,10 @@ fn ensure_server_port_available(port: u16) -> Result<(), String> {
 
 impl AppState {
     pub fn is_running(&self, id: &str) -> bool {
-        self.running
-            .try_lock()
-            .map_or(true, |map| map.contains_key(id))
+        self.running_status(id).unwrap_or(true)
+    }
+    pub fn running_status(&self, id: &str) -> Option<bool> {
+        self.running.try_lock().ok().map(|map| map.contains_key(id))
     }
 }
 
