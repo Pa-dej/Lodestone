@@ -1,29 +1,36 @@
-<div align="center">
-  <img src="assets/readme/banner-origami.svg" alt="Lodestone, a Minecraft server launcher" width="900">
-</div>
+﻿# Lodestone
 
-Lodestone is a desktop app for creating and managing Minecraft game servers and proxies. It brings server setup, runtime controls, and configuration into one interface.
+Lodestone управляет локальными серверами и прокси Minecraft. Интерфейс написан на Rust и GPUI. В репозитории есть исходники `kit-ui`, локальные версии GPUI и Taffy, шрифты Inter и Caskaydia Cove.
 
-## Features
+## Запуск под Windows
 
-- Create servers for Vanilla, Paper, Purpur, Fabric, Quilt, Forge, Folia, Velocity, Waterfall, and BungeeCord.
-- Choose a server version and configure its port, memory, JVM arguments, and server properties.
-- Start, stop, restart, and remove servers; organize them by dragging their cards.
-- View live console output, send commands, and open a server's folder.
+Для сборки нужны актуальный Rust stable с Cargo и инструменты MSVC с Windows SDK. Для запуска серверов установите подходящую для выбранной версии Minecraft Java и добавьте её в PATH.
 
-## Quick Start
-
-### Prerequisites
-
-- Node.js and npm
-- Rust and Cargo
-- Tauri's platform prerequisites for your operating system
-
-### Run in development
-
-```sh
-npm install
-npm run tauri dev
+```powershell
+cargo run --locked
 ```
 
-The Lodestone desktop window opens with the server dashboard.
+Для сборки оптимизированного приложения используйте `cargo build --release --locked`. Исполняемый файл появится в `target/release/lodestone.exe`.
+
+## Работа с серверами
+
+- На вкладке «Серверы» нажмите «Добавить сервер». Доступны Vanilla, Paper, Purpur, Fabric, Quilt, Forge, Folia, Velocity, Waterfall и BungeeCord. Загрузка версий и файлов требует доступа к интернету.
+- Перетащите карточку за свободную область. Соседние карточки покажут место вставки, а после отпускания кнопки мыши новый порядок сохранится.
+- Значок карандаша открывает профиль и редактор `server.properties`. Значок папки открывает каталог сервера. Для прокси настройки хранятся в отдельных файлах.
+- В Windows «Запуск» открывает сеанс `cmd.exe` через ConPTY в папке сервера и запускает в нём Java. Нажмите «Консоль» на карточке для прямого ввода в терминал. Пока работает сервер, он обрабатывает ввод и историю команд.
+- Кнопка «+» открывает отдельную командную строку. Закрытие вкладки работающего сервера скрывает её. Вернитесь к ней через карточку. Для остановки сервера нажмите «Стоп».
+- В настройках доступны русский и английский языки, светлая и тёмная темы, автозапуск серверов, сворачивание в трей и завершение процессов при выходе.
+
+## Данные
+
+В Windows Lodestone использует `%APPDATA%\Lodestone`. Профили находятся в `servers.json`, настройки в `settings.json`, каталоги серверов в `servers`. Существующие профили читаются напрямую. Пока в настройках нет языка, программа пытается прочитать язык и порядок карточек из недавних журналов локального хранилища старого приложения. Если записи уже удалены или упакованы в другие файлы, используются русский язык и порядок из `servers.json`.
+
+## Проверки
+
+`cargo test --locked` запускает обычные тесты. Для проверки скрытого окна GPUI и полного цикла работы с тестовым Java-процессом нужны графический сеанс Windows и JDK с командами `java`, `javac` и `jar` в PATH.
+
+```powershell
+cargo test --locked -- --include-ignored --test-threads=1
+```
+
+Тесты работают с временным профилем. Тестовый JAR читает команды из stdin и не загружает Minecraft.

@@ -1,0 +1,33 @@
+[package]
+name = "kit-ui"
+version = "1.1.0"
+edition = "2024"
+publish = false
+
+[dev-dependencies]
+tempfile = "3"
+
+[features]
+charts = ["dep:image", "dep:resvg"]
+icons = ["dep:ttf-parser"]
+console = ["dep:alacritty_terminal", "dep:async-channel", "windows-sys/Win32_UI_Input_KeyboardAndMouse"]
+art = ["dep:dirs", "dep:resvg", "dep:tempfile"]
+
+[dependencies]
+image = { version = "0.25", default-features = false, optional = true }
+ttf-parser = { version = "0.25", optional = true }
+alacritty_terminal = { optional = true, version = "0.26.0", default-features = false }
+async-channel = { version = "2", optional = true }
+dirs = { version = "6", optional = true }
+resvg = { optional = true, version = "0.45.1", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = { version = "3", optional = true }
+unicode-segmentation = "1"
+
+[target.'cfg(windows)'.dependencies]
+gpui = { version = "=0.2.2", default-features = false, features = ["windows-manifest"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(not(windows))'.dependencies]
+gpui = { version = "=0.2.2", default-features = false, features = ["x11", "wayland"] }

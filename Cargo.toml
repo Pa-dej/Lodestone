@@ -1,0 +1,46 @@
+[package]
+name = "lodestone"
+version = "0.2.0"
+edition = "2021"
+
+[patch.crates-io]
+gpui = { path = "vendor/gpui" }
+taffy = { path = "vendor/taffy" }
+
+[profile.dev]
+debug = 0
+
+[dependencies]
+anyhow="1"
+kit-ui = { path = "ui", features = ["console"] }
+async-channel = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+reqwest = { version = "0.12", features = ["json", "stream"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "time", "sync"] }
+futures-util = "0.3"
+uuid = { version = "1", features = ["v4"] }
+parking_lot = "0.12"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[target.'cfg(windows)'.dependencies]
+tray-icon = { version = "0.21", default-features = false }
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
+
+[target.'cfg(windows)'.build-dependencies]
+embed-resource = "3"
+ico = "0.4"
+resvg = { version = "0.45.1", default-features = false }
+
+[dev-dependencies]
+resvg = { version = "0.45.1", default-features = false }
